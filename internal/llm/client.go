@@ -89,11 +89,19 @@ func (c *Client) Model() string {
 	return c.model
 }
 
+type ResponseFormat struct {
+	Type     string `json:"type"`
+	MimeType string `json:"mime_type"`
+	Schema   any    `json:"schema,omitempty"`
+}
+
 type interactionRequest struct {
-	Model            string            `json:"model"`
-	Input            string            `json:"input"`
-	Store            *bool             `json:"store,omitempty"`
-	GenerationConfig *generationConfig `json:"generation_config,omitempty"`
+	Model             string            `json:"model"`
+	Input             string            `json:"input"`
+	SystemInstruction string            `json:"system_instruction,omitempty"`
+	Store             *bool             `json:"store,omitempty"`
+	ResponseFormat    *ResponseFormat   `json:"response_format,omitempty"`
+	GenerationConfig  *generationConfig `json:"generation_config,omitempty"`
 }
 
 type generationConfig struct {
@@ -200,6 +208,92 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 		res.Model = parsed.Model
 	}
 	return res, nil
+}
+
+// InteractJSON sends a structured JSON-output request to the Gemini Interactions API.
+// If modelOverride is empty, c.Model() is used.
+func (c *Client) InteractJSON(
+	ctx context.Context,
+	modelOverride string,
+	systemInstruction string,
+	input string,
+	schema any,
+	maxOutputTokens int,
+	thinkingLevel string,
+) (string, error) {
+	if !c.Configured() {
+		return "", ErrMissingAPIKey
+	}
+
+	model := strings.TrimSpace(modelOverride)
+	if model == "" {
+		model = c.Model()
+	}
+
+	store := false
+	reqBody := interactionRequest{
+		Model:             model,
+		Input:             input,
+		SystemInstruction: systemInstruction,
+		Store:             &store,
+		ResponseFormat: &ResponseFormat{
+			Type:     "text",
+			MimeType: "application/json",
+			Schema:   schema,
+		},
+	}
+	if maxOutputTokens > 0 || thinkingLevel != "" {
+		reqBody.GenerationConfig = &generationConfig{
+			MaxOutputTokens: maxOutputTokens,
+			ThinkingLevel:   thinkingLevel,
+		}
+	}
+
+	payload, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", fmt.Errorf("marshal request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return "", fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", c.apiKey)
+	req.Header.Set("Api-Revision", apiRevision)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("gemini request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", fmt.Errorf("read gemini response: %w", err)
+	}
+
+	var parsed interactionResponse
+	_ = json.Unmarshal(bodyBytes, &parsed)
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if parsed.Error != nil && parsed.Error.Message != "" {
+			return "", fmt.Errorf("gemini api %d (%s): %s", resp.StatusCode, parsed.Error.Status, parsed.Error.Message)
+		}
+		return "", fmt.Errorf("gemini api returned status %d", resp.StatusCode)
+	}
+	if len(parsed.Errors) > 0 && parsed.Errors[0].Message != "" {
+		return "", fmt.Errorf("interaction error: %s", parsed.Errors[0].Message)
+	}
+	if parsed.Status != "" && parsed.Status != "completed" {
+		return "", fmt.Errorf("unexpected interaction status: %s", parsed.Status)
+	}
+
+	reply := extractReplyText(parsed.Steps)
+	if reply == "" {
+		return "", errors.New("empty model_output in interaction response")
+	}
+	return reply, nil
 }
 
 func extractReplyText(steps []interactionStep) string {
