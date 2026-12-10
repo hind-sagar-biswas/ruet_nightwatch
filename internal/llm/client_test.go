@@ -111,8 +111,14 @@ func TestCheckHealthAPIErrorDoesNotLeakKey(t *testing.T) {
 func TestCheckHealthTimeout(t *testing.T) {
 	t.Parallel()
 
+	done := make(chan struct{})
+	defer close(done)
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
+		select {
+		case <-done:
+		case <-time.After(500 * time.Millisecond):
+		}
 	}))
 	defer srv.Close()
 

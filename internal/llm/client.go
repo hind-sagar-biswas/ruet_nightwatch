@@ -57,7 +57,7 @@ func NewClient(cfg Config) *Client {
 	}
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 5 * time.Second}
+		httpClient = &http.Client{Timeout: 15 * time.Second}
 	}
 	return &Client{
 		apiKey:     strings.TrimSpace(cfg.APIKey),
@@ -97,7 +97,8 @@ type interactionRequest struct {
 }
 
 type generationConfig struct {
-	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
+	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
+	ThinkingLevel   string `json:"thinking_level,omitempty"`
 }
 
 type interactionResponse struct {
@@ -146,6 +147,7 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 		Store: &store,
 		GenerationConfig: &generationConfig{
 			MaxOutputTokens: 16,
+			ThinkingLevel:   "minimal",
 		},
 	}
 
