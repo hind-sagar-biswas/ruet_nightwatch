@@ -13,7 +13,7 @@ import (
 
 const (
 	defaultPrimaryModel  = "gemini-3.5-flash-lite"
-	defaultFallbackModel = "gemini-3.6-flash"
+	defaultFallbackModel = "gemini-3.1-flash-lite"
 	defaultLLMTimeout    = 5500 * time.Millisecond
 	primaryAttemptBudget = 3500 * time.Millisecond
 	maxParallelBatches   = 4

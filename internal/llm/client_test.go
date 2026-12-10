@@ -213,7 +213,7 @@ func TestCheckHealthEveryKeyAgainstEveryModel(t *testing.T) {
 		pairs[k+"|"+mdl] = true
 		mu.Unlock()
 
-		if k == "secret-key-2222" && mdl == "gemini-3.6-flash" {
+		if k == "secret-key-2222" && mdl == "gemini-3.1-flash-lite" {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":{"code":403,"message":"model forbidden","status":"PERMISSION_DENIED"}}`))
 			return
@@ -225,7 +225,7 @@ func TestCheckHealthEveryKeyAgainstEveryModel(t *testing.T) {
 
 	client := NewClient(Config{
 		APIKeys:  []string{"secret-key-1111", "secret-key-2222"},
-		Models:   []string{"gemini-3.5-flash-lite", "gemini-3.6-flash"},
+		Models:   []string{"gemini-3.5-flash-lite", "gemini-3.1-flash-lite"},
 		Endpoint: srv.URL,
 	})
 
@@ -242,7 +242,7 @@ func TestCheckHealthEveryKeyAgainstEveryModel(t *testing.T) {
 	if strings.Contains(err.Error(), "secret-key-2222") {
 		t.Fatalf("error leaked full key: %v", err)
 	}
-	if !strings.Contains(err.Error(), "...2222") || !strings.Contains(err.Error(), "gemini-3.6-flash") {
+	if !strings.Contains(err.Error(), "...2222") || !strings.Contains(err.Error(), "gemini-3.1-flash-lite") {
 		t.Fatalf("expected masked key hint and failing model in error, got: %v", err)
 	}
 }

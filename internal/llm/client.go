@@ -19,7 +19,7 @@ import (
 const (
 	defaultInteractionsURL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 	defaultModel           = "gemini-3.5-flash-lite"
-	defaultFallbackModel   = "gemini-3.6-flash"
+	defaultFallbackModel   = "gemini-3.1-flash-lite"
 	apiRevision            = "2026-05-20"
 )
 
