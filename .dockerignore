@@ -1,0 +1,8 @@
+.git
+.env
+rulebook/
+AGENTS.md
+README.md
+*.test
+*.out
+coverage.*
