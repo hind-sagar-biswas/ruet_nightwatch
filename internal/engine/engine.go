@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -160,6 +161,7 @@ func (e *Engine) processNonMoney(ctx context.Context, state *NightState, ev *mod
 		}
 		compiled, err := e.compiler.Compile(ctx, ev.Config.Rules)
 		if err != nil {
+			log.Printf("compilation failed on %s session=%s seq=%d: %v", ev.Type, ev.SessionID, ev.Seq, err)
 			return http.StatusUnprocessableEntity, compilationFailedBody, state
 		}
 		state.RuleSet = compiled
@@ -172,6 +174,7 @@ func (e *Engine) processNonMoney(ctx context.Context, state *NightState, ev *mod
 		}
 		compiled, err := e.compiler.Compile(ctx, *ev.Rules)
 		if err != nil {
+			log.Printf("compilation failed on %s session=%s seq=%d: %v", ev.Type, ev.SessionID, ev.Seq, err)
 			return http.StatusUnprocessableEntity, compilationFailedBody, state
 		}
 		state.RuleSet = compiled

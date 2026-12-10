@@ -150,7 +150,7 @@ func (c *Compiler) compileBatchWithLLM(ctx context.Context, items []uncachedRule
 	}
 	input := "Compile these rules into the exact JSON schema:\n" + string(reqBytes)
 
-	rawJSON, err := c.llm.InteractJSON(ctx, c.primaryModel, compilerSystemPrompt, input, compilerBatchSchema, 4096, "minimal")
+	rawJSON, err := c.llm.InteractJSON(ctx, c.primaryModel, compilerSystemPrompt, input, nil, 4096, "minimal")
 	if err == nil {
 		if parsed, parseErr := parseAndValidateBatch(rawJSON, len(items)); parseErr == nil {
 			return parsed, nil
@@ -161,22 +161,30 @@ func (c *Compiler) compileBatchWithLLM(ctx context.Context, items []uncachedRule
 
 	// Optional fallback to gemini-4-hydrogen if time remains in the 4.5s budget.
 	if c.fallbackModel != "" && c.fallbackModel != c.primaryModel && ctx.Err() == nil {
-		rawJSON2, err2 := c.llm.InteractJSON(ctx, c.fallbackModel, compilerSystemPrompt, input, compilerBatchSchema, 4096, "low")
+		rawJSON2, err2 := c.llm.InteractJSON(ctx, c.fallbackModel, compilerSystemPrompt, input, nil, 4096, "low")
 		if err2 == nil {
 			if parsed, parseErr := parseAndValidateBatch(rawJSON2, len(items)); parseErr == nil {
 				return parsed, nil
 			} else {
-				return nil, parseErr
+				return nil, fmt.Errorf("primary (%v); fallback (%v)", err, parseErr)
 			}
 		}
-		return nil, err2
+		return nil, fmt.Errorf("primary (%v); fallback (%v)", err, err2)
 	}
 
 	return nil, err
 }
 
 func parseAndValidateBatch(rawJSON string, expectedCount int) (map[int]compiledBody, error) {
-	dec := json.NewDecoder(strings.NewReader(rawJSON))
+	cleaned := strings.TrimSpace(rawJSON)
+	if strings.HasPrefix(cleaned, "```") {
+		if idx := strings.IndexByte(cleaned, '\n'); idx >= 0 {
+			cleaned = cleaned[idx+1:]
+		}
+		cleaned = strings.TrimSuffix(strings.TrimSpace(cleaned), "```")
+		cleaned = strings.TrimSpace(cleaned)
+	}
+	dec := json.NewDecoder(strings.NewReader(cleaned))
 	dec.UseNumber()
 
 	var resp llmBatchResponse
@@ -253,98 +261,12 @@ func normalizeValue(v any) any {
 	}
 }
 
-var compilerBatchSchema = map[string]any{
-	"type": "object",
-	"$defs": map[string]any{
-		"Scalar": map[string]any{
-			"anyOf": []any{
-				map[string]any{"type": "integer"},
-				map[string]any{"type": "string"},
-				map[string]any{"type": "boolean"},
-			},
-		},
-		"Condition": map[string]any{
-			"anyOf": []any{
-				map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"fact": map[string]any{"type": "string"},
-						"op": map[string]any{
-							"type": "string",
-							"enum": []string{"eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains_any", "is_missing"},
-						},
-						"value": map[string]any{
-							"anyOf": []any{
-								map[string]any{"type": "integer"},
-								map[string]any{"type": "string"},
-								map[string]any{"type": "boolean"},
-								map[string]any{
-									"type":  "array",
-									"items": map[string]any{"$ref": "#/$defs/Scalar"},
-								},
-							},
-						},
-					},
-					"required": []string{"fact", "op"},
-				},
-				map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"all": map[string]any{
-							"type":  "array",
-							"items": map[string]any{"$ref": "#/$defs/Condition"},
-						},
-					},
-					"required": []string{"all"},
-				},
-				map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"any": map[string]any{
-							"type":  "array",
-							"items": map[string]any{"$ref": "#/$defs/Condition"},
-						},
-					},
-					"required": []string{"any"},
-				},
-				map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"not": map[string]any{"$ref": "#/$defs/Condition"},
-					},
-					"required": []string{"not"},
-				},
-			},
-		},
-	},
-	"properties": map[string]any{
-		"rules": map[string]any{
-			"type": "array",
-			"items": map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"index": map[string]any{"type": "integer"},
-					"when":  map[string]any{"$ref": "#/$defs/Condition"},
-					"then": map[string]any{
-						"type": "object",
-						"properties": map[string]any{
-							"decision": map[string]any{"type": "string", "enum": []string{"APPROVE", "HOLD", "DECLINE"}},
-							"reason":   map[string]any{"type": "string", "enum": []string{"ACCOUNT_TAKEOVER", "MULE_ACTIVITY", "SOCIAL_ENGINEERING_SCAM", "CARD_TESTING", "DORMANT_REACTIVATION", "NONE"}},
-							"freeze":   map[string]any{"type": "boolean"},
-						},
-						"required": []string{"decision", "reason", "freeze"},
-					},
-					"stop": map[string]any{"type": "boolean"},
-				},
-				"required": []string{"index", "when", "then", "stop"},
-			},
-		},
-	},
-	"required": []string{"rules"},
-}
+// Unused legacy schema placeholder removed; Gemini Interactions JSON mode (`mime_type: application/json`)
+// avoids recursive schema rejection while parseAndValidateBatch strictly validates the AST.
 
 const compilerSystemPrompt = `You compile Night Watch English fraud rules into exact JSON ASTs.
-Return {"rules": [{"index": <int>, "when": <Condition>, "then": {"decision": ..., "reason": ..., "freeze": <bool>}, "stop": <bool>}]} matching the input indices.
+Output ONLY raw JSON (no markdown fences) matching:
+{"rules": [{"index": 0, "when": <Condition>, "then": {"decision": "APPROVE|HOLD|DECLINE", "reason": "ACCOUNT_TAKEOVER|MULE_ACTIVITY|SOCIAL_ENGINEERING_SCAM|CARD_TESTING|DORMANT_REACTIVATION|NONE", "freeze": false}, "stop": true}]}
 
 Condition is one of:
 - Leaf: {"fact": "<keyword>", "op": "<op>", "value": <val>} (omit "value" for "is_missing")
@@ -358,7 +280,8 @@ Rules:
 2. Preserve exact Unicode and case in strings and contains_any arrays.
 3. Unknown concepts or unlisted f.* windows MUST still be compiled as a leaf fact (never fail or omit).
 4. freeze is true ONLY on DECLINE rules when explicitly stated ("freeze the account"), else false.
-5. Known keywords:
+5. Output one entry per input rule with matching "index".
+6. Known keywords:
    - Event fields: event.type, event.amount, event.account_id, event.customer.id, event.customer.segment, event.customer.age_band, event.customer.account_age_days, event.customer.last_active_days, event.customer.avg_monthly_out, event.customer.home_geo, event.geo, event.device_id, event.rail, event.memo, event.counterparty.account_id, event.counterparty.bank, event.counterparty.name, event.counterparty.first_seen, event.agent_id, event.card_id, event.merchant.id, event.merchant.category, event.merchant.country, event.entry_mode, event.biller_category, event.source, event.source_country, event.success, event.old_device_id, event.new_device_id, event.method, event.beneficiary.account_id, event.beneficiary.bank, event.beneficiary.name, event.ref_seq, event.verdict.
    - Built-in facts: account.balance, txn.hour, txn.geo_is_home, txn.amount_pct_of_monthly_avg, counterparty.is_new, counterparty.first_seen_days, counterparty.confirmed_fraud, counterparty.mins_since_beneficiary_add.
    - Features: f.agents_90m, f.bills_20m, f.card_30m, f.card_cnt_5m, f.card_count_10m, f.card_max_120m, f.card_max_30m, f.card_txn_15m, f.cash_count_60m, f.cash_max_45m, f.cashouts_10m, f.cp_senders_30m, f.cust_amt_60m, f.dev_big_60m, f.dev_fail_30m, f.dev_people_60m, f.devices_60m, f.failed_25m, f.failed_logins_{20|30|45|60}m, f.last_memo, f.last_out_memo, f.last_reset_method, f.mins_since_device_change, f.mins_since_fail, f.mins_since_login, f.mins_since_out, f.mins_since_reset, f.mins_since_sim_swap, f.new_device, f.out_cnt_60m, f.out_count_{10|15|20|25|30}m, f.out_new_sum_90m, f.out_sum_30m_inc, f.out_sum_{15|30|60|90}m, f.payers_60m, f.senders_15m, f.senders_to_cp_60m, f.small_card_10m, f.tr_max_60m.`
