@@ -254,11 +254,11 @@ type Action struct {
 }
 
 type DecisionResponse struct {
-	Decision     string         `json:"decision"`
-	ReasonCodes  []string       `json:"reason_codes"`
-	MatchedRules []string       `json:"matched_rules"`
-	Actions      []Action       `json:"actions"`
-	BalanceAfter *int64         `json:"balance_after,omitempty"`
-	Facts        map[string]any `json:"facts,omitempty"`
-	Explanation  string         `json:"explanation,omitempty"`
+	Decision     string          `json:"decision"`
+	ReasonCodes  []string        `json:"reason_codes"`
+	MatchedRules []string        `json:"matched_rules"`
+	Actions      []Action        `json:"actions"`
+	BalanceAfter *int64          `json:"balance_after,omitempty"`
+	Facts        *map[string]any `json:"facts,omitempty"`
+	Explanation  string          `json:"explanation,omitempty"`
 }

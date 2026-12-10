@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"ruet_nightwatch/internal/compiler"
+	"ruet_nightwatch/internal/engine"
 	"ruet_nightwatch/internal/llm"
 	"ruet_nightwatch/internal/server"
 	"ruet_nightwatch/internal/session"
@@ -22,7 +24,13 @@ func main() {
 	}
 
 	llmClient := llm.NewClientFromEnv()
-	mgr := session.NewManager(nil)
+	var caller compiler.LLMCaller
+	if llmClient.Configured() {
+		caller = llmClient
+	}
+	ruleCompiler := compiler.NewCompiler(caller)
+	eng := engine.New(engine.CompilerAdapter{Compiler: ruleCompiler})
+	mgr := session.NewManager(eng.ProcessEvent)
 	srv := server.NewHTTPServer(":"+port, server.NewHandler(llmClient, mgr))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
