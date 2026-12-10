@@ -64,7 +64,14 @@ func ParseAndValidateEvent(body []byte) (*model.Event, error) {
 		return nil, errMalformed("top-level JSON value must be an object")
 	}
 
-	canonical, err := json.Marshal(raw)
+	canonicalMap := make(map[string]any, len(raw))
+	for k, v := range raw {
+		if k == "received_at" {
+			continue
+		}
+		canonicalMap[k] = v
+	}
+	canonical, err := json.Marshal(canonicalMap)
 	if err != nil {
 		return nil, errMalformed("cannot serialize JSON object")
 	}

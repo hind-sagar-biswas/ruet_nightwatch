@@ -468,3 +468,85 @@ func TestConcurrent30GoroutineBurstNoOverspend(t *testing.T) {
 		t.Fatalf("approved=%d declined=%d, want approved=20 declined=10", approved, declined)
 	}
 }
+
+func TestMultipleMatchedRulesStrictestDecisionAndWinningReasonsOnly(t *testing.T) {
+	t.Parallel()
+
+	rc := mockCompiler{fn: func(raw model.RawRuleSet) (*rules.RuleSet, error) {
+		return &rules.RuleSet{
+			Version: raw.Version,
+			Default: raw.Default,
+			Rules: []rules.Rule{
+				{
+					ID:       "R-1-APPROVE",
+					Priority: 5,
+					Enabled:  true,
+					When:     rules.Condition{Fact: "event.amount", Op: "gte", Value: int64(100)},
+					Then:     rules.Outcome{Decision: "APPROVE", Reason: "NONE"},
+					Stop:     false,
+				},
+				{
+					ID:       "R-2-HOLD",
+					Priority: 10,
+					Enabled:  true,
+					When:     rules.Condition{Fact: "event.amount", Op: "gte", Value: int64(500)},
+					Then:     rules.Outcome{Decision: "HOLD", Reason: "CARD_TESTING"},
+					Stop:     false,
+				},
+				{
+					ID:       "R-3-DECLINE-1",
+					Priority: 20,
+					Enabled:  true,
+					When:     rules.Condition{Fact: "event.amount", Op: "gte", Value: int64(1000)},
+					Then:     rules.Outcome{Decision: "DECLINE", Reason: "ACCOUNT_TAKEOVER", Freeze: false},
+					Stop:     false,
+				},
+				{
+					ID:       "R-4-DECLINE-2",
+					Priority: 30,
+					Enabled:  true,
+					When:     rules.Condition{Fact: "event.amount", Op: "gte", Value: int64(1000)},
+					Then:     rules.Outcome{Decision: "DECLINE", Reason: "MULE_ACTIVITY", Freeze: true},
+					Stop:     false,
+				},
+			},
+		}, nil
+	}}
+
+	ts := newTestHTTPServer(rc)
+	defer ts.Close()
+
+	postDecide(t, ts.URL, []byte(`{
+		"session_id":"S-MULTI","seq":1,"type":"SESSION_START",
+		"ts":"2026-12-10T22:00:00+06:00","received_at":"2026-12-10T22:00:00+06:00",
+		"config":{
+			"night_start":"2026-12-10T22:00:00+06:00","night_end":"2026-12-11T04:00:00+06:00",
+			"hold_capacity_per_hour":5,"gap_timeout_ms":1500,
+			"accounts":[{"account_id":"A-1","customer_id":"C-1","balance":50000}],
+			"rules":{"version":"R-1","default":{"decision":"APPROVE","reason":"NONE"},"rules":[]}
+		}
+	}`))
+
+	st, body := postDecide(t, ts.URL, []byte(`{
+		"session_id":"S-MULTI","seq":2,"type":"BILL_PAY",
+		"ts":"2026-12-10T22:05:00+06:00","received_at":"2026-12-10T22:05:00+06:00",
+		"customer":{"id":"C-1","segment":"GENERAL","age_band":"26-35","account_age_days":10,"last_active_days":1,"avg_monthly_out":100,"home_geo":"Dhaka"},
+		"account_id":"A-1","amount":1500,"biller_category":"GAS"
+	}`))
+	if st != http.StatusOK {
+		t.Fatalf("status = %d, want 200", st)
+	}
+	if body["decision"] != "DECLINE" {
+		t.Fatalf("decision = %v, want DECLINE", body["decision"])
+	}
+	if got := fmt.Sprint(body["matched_rules"]); got != "[R-1-APPROVE R-2-HOLD R-3-DECLINE-1 R-4-DECLINE-2]" {
+		t.Fatalf("matched_rules = %s", got)
+	}
+	// Must contain ONLY reasons from DECLINE rules (not CARD_TESTING from R-2-HOLD!).
+	if got := fmt.Sprint(body["reason_codes"]); got != "[ACCOUNT_TAKEOVER MULE_ACTIVITY]" {
+		t.Fatalf("reason_codes = %s, want [ACCOUNT_TAKEOVER MULE_ACTIVITY]", got)
+	}
+	if len(body["actions"].([]any)) != 1 {
+		t.Fatalf("expected FREEZE action, got %v", body["actions"])
+	}
+}

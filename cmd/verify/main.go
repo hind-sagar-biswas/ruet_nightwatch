@@ -407,8 +407,10 @@ func checkDuplicateAfterRulesUpdate(cfg config) error {
 		return fmt.Errorf("seq 3 RULES_UPDATE failed: status=%d err=%v body=%s", stUpd, err, bodyUpd)
 	}
 
-	// Replay exact seq=2 -> must return exact original HOLD response
-	st2, body2, err := doPostJSON(cfg.baseURL+"/decide", ev2)
+	// Replay seq=2 with a different received_at -> must still return exact original HOLD response
+	ev2Dup := makeBillPay(sid, 2, 1500)
+	ev2Dup["received_at"] = "2026-12-10T22:45:00+06:00"
+	st2, body2, err := doPostJSON(cfg.baseURL+"/decide", ev2Dup)
 	if err != nil {
 		return err
 	}

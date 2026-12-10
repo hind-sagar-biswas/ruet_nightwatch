@@ -241,7 +241,7 @@ func TestCanonicalPayloadOrderInvariant(t *testing.T) {
 			"segment": "SALARIED",
 			"id": "C-113"
 		},
-		"received_at": "2026-12-10T23:20:03+06:00",
+		"received_at": "2026-12-10T23:25:00+06:00",
 		"ts": "2026-12-10T23:20:00+06:00",
 		"type": "TRANSFER",
 		"seq": 6,

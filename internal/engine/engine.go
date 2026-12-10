@@ -360,14 +360,19 @@ func (e *Engine) processMoney(state *NightState, ev *model.Event) (int, []byte, 
 
 func resolveMatchedOutcomes(matched []rules.Rule) (decision string, reasons []string, freeze bool) {
 	bestRank := 0
-	seenReason := make(map[string]bool)
-	var nonNoneReasons []string
-
 	for _, r := range matched {
 		rank := decisionRank(r.Then.Decision)
 		if rank > bestRank {
 			bestRank = rank
 			decision = r.Then.Decision
+		}
+	}
+
+	seenReason := make(map[string]bool)
+	var nonNoneReasons []string
+	for _, r := range matched {
+		if r.Then.Decision != decision {
+			continue
 		}
 		if r.Then.Decision == model.DecisionDecline && r.Then.Freeze {
 			freeze = true

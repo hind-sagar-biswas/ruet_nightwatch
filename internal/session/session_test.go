@@ -217,6 +217,25 @@ func TestIdempotencyReplayAndPayloadMismatchAnd422Replay(t *testing.T) {
 		t.Fatalf("callCount = %d, want 1", callCount)
 	}
 
+	// Duplicate seq=1 with a different received_at still returns exact original response!
+	diffRecvAt := []byte(fmt.Sprintf(`{
+		"session_id":"S-DUP","seq":1,"type":"SESSION_START",
+		"ts":"2026-12-10T22:00:00+06:00","received_at":"2026-12-10T22:15:00+06:00",
+		"config":{
+			"night_start":"2026-12-10T22:00:00+06:00","night_end":"2026-12-11T04:00:00+06:00",
+			"hold_capacity_per_hour":5,"gap_timeout_ms":1500,
+			"accounts":[{"account_id":"A-1","customer_id":"C-1","balance":10000}],
+			"rules":{"version":"R-1","default":{"decision":"APPROVE","reason":"NONE"},"rules":[]}
+		}
+	}`))
+	st1DupRecv, body1DupRecv := mgr.HandleRequest(ctx, diffRecvAt)
+	if st1DupRecv != st1 || string(body1DupRecv) != string(body1) {
+		t.Fatalf("duplicate with different received_at mismatch: got (%d, %s), want (%d, %s)", st1DupRecv, body1DupRecv, st1, body1)
+	}
+	if callCount != 1 {
+		t.Fatalf("callCount = %d, want 1", callCount)
+	}
+
 	// Different payload for seq=1 -> 409 PAYLOAD_MISMATCH.
 	stMismatch, bodyMismatch := mgr.HandleRequest(ctx, sessionStartJSON("S-DUP", 1200))
 	if stMismatch != http.StatusConflict || decodeErrorCode(t, bodyMismatch) != model.ErrPayloadMismatch {
