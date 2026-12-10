@@ -21,7 +21,7 @@ type config struct {
 	uniqueSession bool
 }
 
-var httpClient = &http.Client{Timeout: 12 * time.Second}
+var httpClient = &http.Client{Timeout: 25 * time.Second}
 
 func main() {
 	var cfg config

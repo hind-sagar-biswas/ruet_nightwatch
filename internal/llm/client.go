@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -82,7 +83,22 @@ func NewClient(cfg Config) *Client {
 	}
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 15 * time.Second}
+		tr := &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   3 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			TLSHandshakeTimeout:   3 * time.Second,
+			ResponseHeaderTimeout: 4500 * time.Millisecond,
+			IdleConnTimeout:       60 * time.Second,
+			MaxIdleConns:          32,
+			MaxIdleConnsPerHost:   16,
+		}
+		httpClient = &http.Client{
+			Timeout:   15 * time.Second,
+			Transport: tr,
+		}
 	}
 
 	keys := collectStrings(cfg.APIKeys, cfg.APIKey)
@@ -281,7 +297,7 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 					}
 					continue
 				}
-				parsed, _, err := c.doSingleInteraction(ctx, payload, apiKey, 1<<20)
+				parsed, err := c.probeKeyModelWithRetry(ctx, payload, apiKey)
 				lat := time.Since(cStart).Milliseconds()
 				if err != nil {
 					checks[slot] = KeyModelCheck{
@@ -324,6 +340,29 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 		return res, errors.New(strings.Join(errs, "; "))
 	}
 	return res, nil
+}
+
+func (c *Client) probeKeyModelWithRetry(ctx context.Context, payload []byte, apiKey string) (interactionResponse, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			if lastErr != nil {
+				return interactionResponse{}, lastErr
+			}
+			return interactionResponse{}, ctx.Err()
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		parsed, retryable, err := c.doSingleInteraction(probeCtx, payload, apiKey, 1<<20)
+		cancel()
+		if err == nil {
+			return parsed, nil
+		}
+		lastErr = err
+		if !retryable {
+			return interactionResponse{}, err
+		}
+	}
+	return interactionResponse{}, lastErr
 }
 
 func maskKey(key string) string {
