@@ -7,20 +7,30 @@ import (
 	"os"
 	"reflect"
 	"ruet_nightwatch/internal/model"
+	"sync"
 	"testing"
+	"time"
 )
 
 type mockLLM struct {
+	mu     sync.Mutex
 	calls  []string
 	reply  string
 	err    error
 	reply2 string
 	err2   error
+	delay  time.Duration
 }
 
 func (m *mockLLM) InteractJSON(ctx context.Context, modelOverride, systemInstruction, input string, schema any, maxOutputTokens int, thinkingLevel string) (string, error) {
+	if m.delay > 0 {
+		time.Sleep(m.delay)
+	}
+	m.mu.Lock()
 	m.calls = append(m.calls, modelOverride)
-	if len(m.calls) == 1 {
+	n := len(m.calls)
+	m.mu.Unlock()
+	if n == 1 {
 		return m.reply, m.err
 	}
 	return m.reply2, m.err2
@@ -186,5 +196,42 @@ func TestCompileRuleSet_BlankTextReturnsCompilationFailed(t *testing.T) {
 	}
 	if len(llmMock.calls) != 0 {
 		t.Fatalf("expected 0 LLM calls for blank rule text, got %d", len(llmMock.calls))
+	}
+}
+
+func TestCompileRuleSet_SingleflightDeduplicatesConcurrentCalls(t *testing.T) {
+	llmMock := &mockLLM{
+		reply: `{"rules":[{"index":0,"when":{"fact":"risk.score","op":"gte","value":50},"then":{"decision":"HOLD","reason":"MULE_ACTIVITY","freeze":false},"stop":true}]}`,
+		delay: 30 * time.Millisecond,
+	}
+	comp := NewCompiler(llmMock)
+
+	rs := model.RawRuleSet{
+		Version: "V-SF",
+		Default: model.RuleDefault{Decision: "APPROVE", Reason: "NONE"},
+		Rules: []model.RawRule{
+			{ID: "R-SF-1", Priority: 10, Enabled: true, Text: "Unusual rule text for concurrent singleflight deduplication."},
+		},
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			compiled, err := comp.CompileRuleSet(context.Background(), rs)
+			if err != nil {
+				t.Errorf("concurrent compile failed: %v", err)
+				return
+			}
+			if compiled.Rules[0].When.Fact != "risk.score" {
+				t.Errorf("unexpected fact: %+v", compiled.Rules[0].When)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if len(llmMock.calls) != 1 {
+		t.Fatalf("expected singleflight to deduplicate to 1 LLM call, got %d", len(llmMock.calls))
 	}
 }

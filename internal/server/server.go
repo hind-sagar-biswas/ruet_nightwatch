@@ -25,12 +25,14 @@ type healthResponse struct {
 }
 
 type llmHealthResponse struct {
-	Status    string `json:"status"`
-	LLM       string `json:"llm"`
-	Model     string `json:"model,omitempty"`
-	LatencyMS int64  `json:"latency_ms,omitempty"`
-	Reply     string `json:"reply,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Status         string              `json:"status"`
+	LLM            string              `json:"llm"`
+	Model          string              `json:"model,omitempty"`
+	KeysConfigured int                 `json:"keys_configured,omitempty"`
+	LatencyMS      int64               `json:"latency_ms,omitempty"`
+	Reply          string              `json:"reply,omitempty"`
+	Checks         []llm.KeyModelCheck `json:"checks,omitempty"`
+	Error          string              `json:"error,omitempty"`
 }
 
 type errorResponse struct {
@@ -79,21 +81,25 @@ func makeLLMHealthHandler(checker LLMHealthChecker) http.HandlerFunc {
 		res, err := checker.CheckHealth(ctx)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, llmHealthResponse{
-				Status:    "error",
-				LLM:       "error",
-				Model:     res.Model,
-				LatencyMS: res.LatencyMS,
-				Error:     err.Error(),
+				Status:         "error",
+				LLM:            "error",
+				Model:          res.Model,
+				KeysConfigured: res.KeysConfigured,
+				LatencyMS:      res.LatencyMS,
+				Checks:         res.Checks,
+				Error:          err.Error(),
 			})
 			return
 		}
 
 		writeJSON(w, http.StatusOK, llmHealthResponse{
-			Status:    "ok",
-			LLM:       "ok",
-			Model:     res.Model,
-			LatencyMS: res.LatencyMS,
-			Reply:     res.Reply,
+			Status:         "ok",
+			LLM:            "ok",
+			Model:          res.Model,
+			KeysConfigured: res.KeysConfigured,
+			LatencyMS:      res.LatencyMS,
+			Reply:          res.Reply,
+			Checks:         res.Checks,
 		})
 	}
 }
