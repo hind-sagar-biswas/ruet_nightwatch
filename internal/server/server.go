@@ -1,13 +1,30 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"ruet_nightwatch/internal/llm"
 )
+
+// LLMHealthChecker verifies live connectivity to the Gemini API.
+type LLMHealthChecker interface {
+	CheckHealth(ctx context.Context) (llm.HealthResult, error)
+}
 
 type healthResponse struct {
 	Status string `json:"status"`
+}
+
+type llmHealthResponse struct {
+	Status    string `json:"status"`
+	LLM       string `json:"llm"`
+	Model     string `json:"model,omitempty"`
+	LatencyMS int64  `json:"latency_ms,omitempty"`
+	Reply     string `json:"reply,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type errorResponse struct {
@@ -15,9 +32,10 @@ type errorResponse struct {
 }
 
 // NewHandler constructs the HTTP router for the Night Watch service.
-func NewHandler() http.Handler {
+func NewHandler(llmChecker LLMHealthChecker) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleHealth)
+	mux.HandleFunc("GET /health/llm", makeLLMHealthHandler(llmChecker))
 	mux.HandleFunc("POST /decide", handleDecideStub)
 	return mux
 }
@@ -36,6 +54,42 @@ func NewHTTPServer(addr string, handler http.Handler) *http.Server {
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, healthResponse{Status: "ok"})
+}
+
+func makeLLMHealthHandler(checker LLMHealthChecker) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if checker == nil {
+			writeJSON(w, http.StatusServiceUnavailable, llmHealthResponse{
+				Status: "error",
+				LLM:    "error",
+				Error:  "llm checker is not configured",
+			})
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+
+		res, err := checker.CheckHealth(ctx)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, llmHealthResponse{
+				Status:    "error",
+				LLM:       "error",
+				Model:     res.Model,
+				LatencyMS: res.LatencyMS,
+				Error:     err.Error(),
+			})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, llmHealthResponse{
+			Status:    "ok",
+			LLM:       "ok",
+			Model:     res.Model,
+			LatencyMS: res.LatencyMS,
+			Reply:     res.Reply,
+		})
+	}
 }
 
 func handleDecideStub(w http.ResponseWriter, r *http.Request) {

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"ruet_nightwatch/internal/llm"
 	"ruet_nightwatch/internal/server"
 )
 
@@ -19,13 +20,14 @@ func main() {
 		port = "8080"
 	}
 
-	srv := server.NewHTTPServer(":"+port, server.NewHandler())
+	llmClient := llm.NewClientFromEnv()
+	srv := server.NewHTTPServer(":"+port, server.NewHandler(llmClient))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		log.Printf("nightwatch listening on :%s", port)
+		log.Printf("nightwatch listening on :%s (gemini_configured=%v, model=%s)", port, llmClient.Configured(), llmClient.Model())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}
