@@ -44,6 +44,7 @@ func main() {
 		{"5. Duplicate Replay After RULES_UPDATE & 409 PAYLOAD_MISMATCH", checkDuplicateAfterRulesUpdate},
 		{"6. 400 (no seq consume) vs 422 (seq consumed)", check400Vs422SeqConsumption},
 		{"7. Live LLM Uncached Rule Compilation", checkLiveLLMCompilation},
+		{"8. Adversarial Nested LLM Rules (not+any+contains_any+unknown)", checkAdversarialLLMRules},
 	}
 
 	failed := 0
@@ -548,6 +549,126 @@ func checkLiveLLMCompilation(cfg config) error {
 	m2, _ := decodeJSONMap(body)
 	if m2["decision"] != "APPROVE" || fmt.Sprint(m2["matched_rules"]) != "[]" {
 		return fmt.Errorf("seq=3 unexpected response for non-matching LLM rule: %s", body)
+	}
+	return nil
+}
+
+func checkAdversarialLLMRules(cfg config) error {
+	if cfg.skipLLMHealth {
+		fmt.Print("   (skipped via -skip-llm-health) ")
+		return nil
+	}
+	sid := fmt.Sprintf("S-adv-llm-%d", time.Now().UnixNano())
+	advRules := []map[string]any{
+		{
+			"id":       "R-ADV-NOT-ANY",
+			"priority": 10,
+			"enabled":  true,
+			"text":     `If it is not the case that the customer's segment is "ELDERLY", and either the memo contains any of these, ignoring case: "invest", "ক্যাশ" or the customer's account age in days is less than 30, then hold it for the analysts as a social engineering scam, and keep checking the rest.`,
+		},
+		{
+			"id":       "R-ADV-UNKNOWN",
+			"priority": 20,
+			"enabled":  true,
+			"text":     `If the customer's external fraud risk score is 80 or more, then decline it as mule activity, and don't check any further rules.`,
+		},
+	}
+	if err := startSession(cfg.baseURL, sid, 50000, 1500, advRules); err != nil {
+		return err
+	}
+
+	// seq=2: SALARIED + memo "Quick INVEST bonus" -> matches R-ADV-NOT-ANY (HOLD), R-ADV-UNKNOWN is missing -> false.
+	evMatch := map[string]any{
+		"session_id":  sid,
+		"seq":         2,
+		"ts":          "2026-12-10T22:32:00+06:00",
+		"received_at": "2026-12-10T22:32:00+06:00",
+		"type":        "TRANSFER",
+		"customer":    makeCustomer(),
+		"account_id":  "A-1",
+		"amount":      5000,
+		"rail":        "NPSB",
+		"device_id":   "D-1",
+		"geo":         "Dhaka",
+		"counterparty": map[string]any{
+			"account_id": "X-99",
+			"bank":       "Pubali Bank",
+			"name":       "Payee",
+			"first_seen": nil,
+		},
+		"memo": "Quick INVEST bonus",
+	}
+	st, body, err := doPostJSON(cfg.baseURL+"/decide", evMatch)
+	if err != nil || st != http.StatusOK {
+		return fmt.Errorf("seq=2 adversarial match failed: status=%d err=%v body=%s", st, err, body)
+	}
+	m, _ := decodeJSONMap(body)
+	if m["decision"] != "HOLD" || fmt.Sprint(m["matched_rules"]) != "[R-ADV-NOT-ANY]" || fmt.Sprint(m["reason_codes"]) != "[SOCIAL_ENGINEERING_SCAM]" {
+		return fmt.Errorf("seq=2 unexpected response: %s", body)
+	}
+
+	// seq=3: ELDERLY + memo "ক্যাশ" + account_age_days=10 -> NOT(ELDERLY) is false -> must APPROVE!
+	elderlyCust := makeCustomer()
+	elderlyCust["segment"] = "ELDERLY"
+	elderlyCust["age_band"] = "60+"
+	elderlyCust["account_age_days"] = 10
+	evNoMatch := map[string]any{
+		"session_id":  sid,
+		"seq":         3,
+		"ts":          "2026-12-10T22:33:00+06:00",
+		"received_at": "2026-12-10T22:33:00+06:00",
+		"type":        "TRANSFER",
+		"customer":    elderlyCust,
+		"account_id":  "A-1",
+		"amount":      5000,
+		"rail":        "NPSB",
+		"device_id":   "D-1",
+		"geo":         "Dhaka",
+		"counterparty": map[string]any{
+			"account_id": "X-99",
+			"bank":       "Pubali Bank",
+			"name":       "Payee",
+			"first_seen": nil,
+		},
+		"memo": "ক্যাশ",
+	}
+	st, body, err = doPostJSON(cfg.baseURL+"/decide", evNoMatch)
+	if err != nil || st != http.StatusOK {
+		return fmt.Errorf("seq=3 adversarial non-match failed: status=%d err=%v body=%s", st, err, body)
+	}
+	m2, _ := decodeJSONMap(body)
+	if m2["decision"] != "APPROVE" || fmt.Sprint(m2["matched_rules"]) != "[]" {
+		return fmt.Errorf("seq=3 unexpected response (expected APPROVE): %s", body)
+	}
+
+	// seq=4: SALARIED (NOT ELDERLY is true) + no memo match + account_age_days=365 -> must APPROVE (catches NOT(A AND B) scope errors!).
+	evNoMatch2 := map[string]any{
+		"session_id":  sid,
+		"seq":         4,
+		"ts":          "2026-12-10T22:34:00+06:00",
+		"received_at": "2026-12-10T22:34:00+06:00",
+		"type":        "TRANSFER",
+		"customer":    makeCustomer(),
+		"account_id":  "A-1",
+		"amount":      5000,
+		"rail":        "NPSB",
+		"device_id":   "D-1",
+		"geo":         "Dhaka",
+		"counterparty": map[string]any{
+			"account_id": "X-99",
+			"bank":       "Pubali Bank",
+			"name":       "Payee",
+			"first_seen": nil,
+		},
+		"memo": "monthly groceries",
+	}
+	st, body, err = doPostJSON(cfg.baseURL+"/decide", evNoMatch2)
+	if err != nil || st != http.StatusOK {
+		return fmt.Errorf("seq=4 adversarial scope check failed: status=%d err=%v body=%s", st, err, body)
+	}
+	m3, _ := decodeJSONMap(body)
+	if m3["decision"] != "APPROVE" || fmt.Sprint(m3["matched_rules"]) != "[]" {
+		return fmt.Errorf("seq=4 unexpected response (scope error, expected APPROVE): %s", body)
 	}
 	return nil
 }

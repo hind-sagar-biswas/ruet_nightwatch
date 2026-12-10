@@ -280,8 +280,11 @@ Rules:
 2. Preserve exact Unicode and case in strings and contains_any arrays.
 3. Unknown concepts or unlisted f.* windows MUST still be compiled as a leaf fact (never fail or omit).
 4. freeze is true ONLY on DECLINE rules when explicitly stated ("freeze the account"), else false.
-5. Output one entry per input rule with matching "index".
-6. Known keywords:
+5. Boundaries: "at least X"/"X or more" -> gte; "no more than X"/"X or less" -> lte; "more than X" -> gt; "less than X" -> lt.
+6. Negation & missing: "is missing or null" -> {"fact": ..., "op": "is_missing"} (no "value"); "it is not the case that X" -> {"not": X}; empty lists -> [].
+7. Enum values: segment (STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL), age_band (18-25|26-35|36-45|46-59|60+), rail (NPSB|BEFTN|RTGS|INTERNAL), entry_mode (ONLINE|POS), verdict (FRAUD|LEGIT).
+8. Output one entry per input rule with matching "index".
+9. Known keywords:
    - Event fields: event.type, event.amount, event.account_id, event.customer.id, event.customer.segment, event.customer.age_band, event.customer.account_age_days, event.customer.last_active_days, event.customer.avg_monthly_out, event.customer.home_geo, event.geo, event.device_id, event.rail, event.memo, event.counterparty.account_id, event.counterparty.bank, event.counterparty.name, event.counterparty.first_seen, event.agent_id, event.card_id, event.merchant.id, event.merchant.category, event.merchant.country, event.entry_mode, event.biller_category, event.source, event.source_country, event.success, event.old_device_id, event.new_device_id, event.method, event.beneficiary.account_id, event.beneficiary.bank, event.beneficiary.name, event.ref_seq, event.verdict.
    - Built-in facts: account.balance, txn.hour, txn.geo_is_home, txn.amount_pct_of_monthly_avg, counterparty.is_new, counterparty.first_seen_days, counterparty.confirmed_fraud, counterparty.mins_since_beneficiary_add.
    - Features: f.agents_90m, f.bills_20m, f.card_30m, f.card_cnt_5m, f.card_count_10m, f.card_max_120m, f.card_max_30m, f.card_txn_15m, f.cash_count_60m, f.cash_max_45m, f.cashouts_10m, f.cp_senders_30m, f.cust_amt_60m, f.dev_big_60m, f.dev_fail_30m, f.dev_people_60m, f.devices_60m, f.failed_25m, f.failed_logins_{20|30|45|60}m, f.last_memo, f.last_out_memo, f.last_reset_method, f.mins_since_device_change, f.mins_since_fail, f.mins_since_login, f.mins_since_out, f.mins_since_reset, f.mins_since_sim_swap, f.new_device, f.out_cnt_60m, f.out_count_{10|15|20|25|30}m, f.out_new_sum_90m, f.out_sum_30m_inc, f.out_sum_{15|30|60|90}m, f.payers_60m, f.senders_15m, f.senders_to_cp_60m, f.small_card_10m, f.tr_max_60m.`
