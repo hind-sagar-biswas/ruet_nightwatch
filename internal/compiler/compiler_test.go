@@ -165,3 +165,26 @@ func TestCompileRuleSet_FallbackModelAndInvalidAST(t *testing.T) {
 		t.Fatalf("expected ErrCompilationFailed, got %v", err)
 	}
 }
+
+func TestCompileRuleSet_BlankTextReturnsCompilationFailed(t *testing.T) {
+	llmMock := &mockLLM{
+		reply: `{"rules":[{"index":0,"when":{"all":[]},"then":{"decision":"APPROVE","reason":"NONE","freeze":false},"stop":false}]}`,
+	}
+	comp := NewCompiler(llmMock)
+
+	rs := model.RawRuleSet{
+		Version: "V-BLANK",
+		Default: model.RuleDefault{Decision: "APPROVE", Reason: "NONE"},
+		Rules: []model.RawRule{
+			{ID: "R-EMPTY", Priority: 1, Enabled: true, Text: "   "},
+		},
+	}
+
+	_, err := comp.CompileRuleSet(context.Background(), rs)
+	if !errors.Is(err, ErrCompilationFailed) {
+		t.Fatalf("expected ErrCompilationFailed for blank rule text, got %v", err)
+	}
+	if len(llmMock.calls) != 0 {
+		t.Fatalf("expected 0 LLM calls for blank rule text, got %d", len(llmMock.calls))
+	}
+}

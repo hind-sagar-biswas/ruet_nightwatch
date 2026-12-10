@@ -43,6 +43,7 @@ func main() {
 		{"4. OOO gap_timeout_ms + >=4s Late 409 STALE_SEQ", checkGapTimeoutAndStaleSeq},
 		{"5. Duplicate Replay After RULES_UPDATE & 409 PAYLOAD_MISMATCH", checkDuplicateAfterRulesUpdate},
 		{"6. 400 (no seq consume) vs 422 (seq consumed)", check400Vs422SeqConsumption},
+		{"7. Live LLM Uncached Rule Compilation", checkLiveLLMCompilation},
 	}
 
 	failed := 0
@@ -498,6 +499,55 @@ func check400Vs422SeqConsumption(cfg config) error {
 	st, body, err = doPostJSON(cfg.baseURL+"/decide", makeLogin(sid, 4, "2026-12-10T22:34:00+06:00"))
 	if err != nil || st != http.StatusOK {
 		return fmt.Errorf("seq=4 after 422 expected 200, got %d err=%v body=%s", st, err, body)
+	}
+	return nil
+}
+
+func checkLiveLLMCompilation(cfg config) error {
+	if cfg.skipLLMHealth {
+		fmt.Print("   (skipped via -skip-llm-health) ")
+		return nil
+	}
+	sid := fmt.Sprintf("S-llm-%d", time.Now().UnixNano())
+	llmRule := map[string]any{
+		"id":       "R-LLM-1",
+		"priority": 10,
+		"enabled":  true,
+		"text":     `If the customer's segment is "GENERAL" and the customer's average monthly outgoing amount is less than 5000 Taka, then hold it for the analysts as a dormant reactivation, and don't check any further rules.`,
+	}
+	if err := startSession(cfg.baseURL, sid, 20000, 1500, []map[string]any{llmRule}); err != nil {
+		return err
+	}
+
+	// seq=2: matches R-LLM-1 (GENERAL + avg_monthly_out 1000 < 5000) -> HOLD
+	evMatch := makeBillPay(sid, 2, 1500)
+	evMatch["customer"] = map[string]any{
+		"id":               "C-1",
+		"segment":          "GENERAL",
+		"age_band":         "26-35",
+		"avg_monthly_out":  1000,
+		"home_geo":         "Dhaka",
+		"account_age_days": 365,
+		"last_active_days": 1,
+	}
+	st, body, err := doPostJSON(cfg.baseURL+"/decide", evMatch)
+	if err != nil || st != http.StatusOK {
+		return fmt.Errorf("seq=2 matching LLM rule failed: status=%d err=%v body=%s", st, err, body)
+	}
+	m, _ := decodeJSONMap(body)
+	if m["decision"] != "HOLD" || fmt.Sprint(m["matched_rules"]) != "[R-LLM-1]" || fmt.Sprint(m["reason_codes"]) != "[DORMANT_REACTIVATION]" {
+		return fmt.Errorf("seq=2 unexpected response for LLM rule: %s", body)
+	}
+
+	// seq=3: does not match R-LLM-1 (SALARIED + avg_monthly_out 30000) -> APPROVE
+	evNoMatch := makeBillPay(sid, 3, 1500)
+	st, body, err = doPostJSON(cfg.baseURL+"/decide", evNoMatch)
+	if err != nil || st != http.StatusOK {
+		return fmt.Errorf("seq=3 non-matching LLM rule failed: status=%d err=%v body=%s", st, err, body)
+	}
+	m2, _ := decodeJSONMap(body)
+	if m2["decision"] != "APPROVE" || fmt.Sprint(m2["matched_rules"]) != "[]" {
+		return fmt.Errorf("seq=3 unexpected response for non-matching LLM rule: %s", body)
 	}
 	return nil
 }

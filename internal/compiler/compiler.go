@@ -74,6 +74,9 @@ func (c *Compiler) CompileRuleSet(ctx context.Context, raw model.RawRuleSet) (Co
 	seenUncached := make(map[string]int) // text -> index in uncached
 
 	for i, r := range raw.Rules {
+		if strings.TrimSpace(r.Text) == "" {
+			return CompiledRuleSet{}, fmt.Errorf("%w: rule %q has empty text", ErrCompilationFailed, r.ID)
+		}
 		if body, ok := c.cache.get(r.Text); ok {
 			bodies[i] = body
 			continue
