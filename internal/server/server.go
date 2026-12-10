@@ -43,8 +43,10 @@ type errorResponse struct {
 func NewHandler(llmChecker LLMHealthChecker, decideHandler DecideHandler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleHealth)
+	mux.HandleFunc("GET /health/{$}", handleHealth)
 	mux.HandleFunc("GET /health/llm", makeLLMHealthHandler(llmChecker))
 	mux.HandleFunc("POST /decide", makeDecideHandler(decideHandler))
+	mux.HandleFunc("POST /decide/{$}", makeDecideHandler(decideHandler))
 	return mux
 }
 

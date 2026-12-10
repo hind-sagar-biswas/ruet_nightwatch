@@ -168,3 +168,34 @@ func TestDecideWithSessionManager(t *testing.T) {
 		t.Fatalf("expected ACK body, got %s", rec2.Body.String())
 	}
 }
+
+func TestTrailingSlashRoutes(t *testing.T) {
+	t.Parallel()
+
+	mgr := session.NewManager(nil)
+	handler := NewHandler(nil, mgr)
+
+	// GET /health/ should return 200 {"status":"ok"}
+	reqHealth := httptest.NewRequest(http.MethodGet, "/health/", nil)
+	recHealth := httptest.NewRecorder()
+	handler.ServeHTTP(recHealth, reqHealth)
+	if recHealth.Code != http.StatusOK {
+		t.Fatalf("GET /health/ status = %d, want %d", recHealth.Code, http.StatusOK)
+	}
+
+	// GET /health/unknown should still return 404 (not matched as subtree)
+	reqUnknown := httptest.NewRequest(http.MethodGet, "/health/unknown", nil)
+	recUnknown := httptest.NewRecorder()
+	handler.ServeHTTP(recUnknown, reqUnknown)
+	if recUnknown.Code != http.StatusNotFound {
+		t.Fatalf("GET /health/unknown status = %d, want %d", recUnknown.Code, http.StatusNotFound)
+	}
+
+	// POST /decide/ should route to decide handler
+	reqDecide := httptest.NewRequest(http.MethodPost, "/decide/", strings.NewReader(`{`))
+	recDecide := httptest.NewRecorder()
+	handler.ServeHTTP(recDecide, reqDecide)
+	if recDecide.Code != http.StatusBadRequest {
+		t.Fatalf("POST /decide/ status = %d, want %d", recDecide.Code, http.StatusBadRequest)
+	}
+}
