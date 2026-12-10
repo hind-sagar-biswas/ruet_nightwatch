@@ -792,17 +792,112 @@ func resolveFactPhrase(phrase string) (string, bool) {
 		return "account.balance", true
 	case "minutes since sim swap", "minutes since the customer's sim swap", "minutes since latest sim swap":
 		return "f.mins_since_sim_swap", true
-	case "minutes since device change":
+	case "minutes since device change", "minutes since the customer's device change":
 		return "f.mins_since_device_change", true
-	case "minutes since password reset", "minutes since reset":
+	case "minutes since password reset", "minutes since reset", "minutes since the customer's password reset":
 		return "f.mins_since_reset", true
+	case "minutes since login", "minutes since last login", "minutes since the customer's last login":
+		return "f.mins_since_login", true
+	case "minutes since failed login", "minutes since last failed login":
+		return "f.mins_since_fail", true
+	case "minutes since last outgoing payment", "minutes since outgoing payment":
+		return "f.mins_since_out", true
 	case "last password reset method", "latest password reset method":
 		return "f.last_reset_method", true
 	case "last memo", "latest transfer memo":
 		return "f.last_memo", true
 	case "last outgoing memo", "latest outgoing memo":
 		return "f.last_out_memo", true
+	case "new device", "latest new device":
+		return "f.new_device", true
+
+	// Built-in facts (§2)
+	case "days since the customer first paid this payee", "days since payee was first seen", "counterparty first seen days":
+		return "counterparty.first_seen_days", true
+	case "minutes since the customer last added this payee as a beneficiary", "minutes since beneficiary add", "minutes since payee was added as a beneficiary":
+		return "counterparty.mins_since_beneficiary_add", true
+	case "amount as a percentage of the customer's average monthly outgoing amount", "amount percentage of monthly average", "percent of monthly average":
+		return "txn.amount_pct_of_monthly_avg", true
+
+	// Features (§2)
+	case "number of different agents in the 90 minutes before this event", "distinct agents in the 90 minutes before this event", "distinct mfs agents in the 90 minutes before this event":
+		return "f.agents_90m", true
+	case "number of earlier bill payments in the 20 minutes before this event", "bill payments in the 20 minutes before this event":
+		return "f.bills_20m", true
+	case "number of earlier card payments in the 30 minutes before this event", "card payments in the 30 minutes before this event":
+		return "f.card_30m", true
+	case "number of earlier card payments in the 5 minutes before this event", "card payments in the 5 minutes before this event":
+		return "f.card_cnt_5m", true
+	case "number of earlier card payments in the 10 minutes before this event", "card payments in the 10 minutes before this event":
+		return "f.card_count_10m", true
+	case "number of earlier card payments in the 15 minutes before this event", "card payments in the 15 minutes before this event":
+		return "f.card_txn_15m", true
+	case "largest card payment amount in the 30 minutes before this event", "max card payment in the 30 minutes before this event":
+		return "f.card_max_30m", true
+	case "largest card payment amount in the 120 minutes before this event", "max card payment in the 120 minutes before this event":
+		return "f.card_max_120m", true
+	case "number of earlier small card payments in the 10 minutes before this event", "small card payments in the 10 minutes before this event":
+		return "f.small_card_10m", true
+	case "number of earlier mfs cash-outs by the customer in the 60 minutes before this event":
+		return "f.cash_count_60m", true
+	case "largest mfs cash-out amount in the 45 minutes before this event", "max mfs cash-out in the 45 minutes before this event":
+		return "f.cash_max_45m", true
+	case "number of earlier mfs cash-outs in the 10 minutes before this event", "mfs cash-outs in the 10 minutes before this event":
+		return "f.cashouts_10m", true
+	case "number of different senders to the payee in the 30 minutes before this event", "distinct senders to the payee in the 30 minutes before this event":
+		return "f.cp_senders_30m", true
+	case "number of different senders to the payee in the 15 minutes before this event", "distinct senders to the payee in the 15 minutes before this event":
+		return "f.senders_15m", true
+	case "number of different senders to the payee in the 60 minutes before this event", "distinct senders to the payee in the 60 minutes before this event":
+		return "f.senders_to_cp_60m", true
+	case "number of earlier payers to the payee in the 60 minutes before this event", "distinct earlier payers to the payee in the 60 minutes before this event":
+		return "f.payers_60m", true
+	case "sum of customer transfer and login amounts in the 60 minutes before this event":
+		return "f.cust_amt_60m", true
+	case "number of large transfers or mfs cash-outs on the same device in the 60 minutes before this event":
+		return "f.dev_big_60m", true
+	case "number of failed logins on the same device in the 30 minutes before this event":
+		return "f.dev_fail_30m", true
+	case "number of different customers on the same device in the 60 minutes before this event", "distinct customers on the same device in the 60 minutes before this event":
+		return "f.dev_people_60m", true
+	case "number of different devices used by the customer in the 60 minutes before this event", "distinct devices used by the customer in the 60 minutes before this event":
+		return "f.devices_60m", true
+	case "number of failed logins by the customer in the 25 minutes before this event":
+		return "f.failed_25m", true
+	case "sum of outgoing payments to new payees in the 90 minutes before this event":
+		return "f.out_new_sum_90m", true
+	case "total outgoing amount including this event in the 30 minutes before this event", "sum of outgoing payments including this event in the 30 minutes before this event":
+		return "f.out_sum_30m_inc", true
+	case "largest transfer amount in the 60 minutes before this event", "max transfer amount in the 60 minutes before this event":
+		return "f.tr_max_60m", true
 	}
+
+	// Parameterized f.out_sum_{15|30|60|90}m
+	for _, w := range []string{"15", "30", "60", "90"} {
+		if p == "total outgoing amount in the "+w+" minutes before this event" ||
+			p == "sum of outgoing payments in the "+w+" minutes before this event" ||
+			p == "sum of earlier outgoing payments in the "+w+" minutes before this event" {
+			return "f.out_sum_" + w + "m", true
+		}
+	}
+	// Parameterized f.out_count_{10|15|20|25|30}m and f.out_cnt_60m
+	for _, w := range []string{"10", "15", "20", "25", "30", "60"} {
+		if p == "number of outgoing payments in the "+w+" minutes before this event" ||
+			p == "number of earlier outgoing payments in the "+w+" minutes before this event" {
+			if w == "60" {
+				return "f.out_cnt_60m", true
+			}
+			return "f.out_count_" + w + "m", true
+		}
+	}
+	// Parameterized f.failed_logins_{20|30|45|60}m
+	for _, w := range []string{"20", "30", "45", "60"} {
+		if p == "number of failed logins in the "+w+" minutes before this event" ||
+			p == "number of failed logins by the customer in the "+w+" minutes before this event" {
+			return "f.failed_logins_" + w + "m", true
+		}
+	}
+
 	return "", false
 }
 

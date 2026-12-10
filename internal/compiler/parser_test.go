@@ -131,6 +131,37 @@ func TestParseRuleDeterministic_EdgeCases(t *testing.T) {
 				Stop: false,
 			},
 		},
+		{
+			name: "expanded section 2 features and built-in facts",
+			text: `If the total outgoing amount in the 60 minutes before this event is at least 100000 Taka, and the distinct senders to the payee in the 15 minutes before this event is 3 or more, and the days since the customer first paid this payee is less than 7, and the amount percentage of monthly average is 200 or more, then hold it for the analysts as mule activity, and keep checking the rest.`,
+			want: compiledBody{
+				When: Condition{
+					All: []Condition{
+						{Fact: "f.out_sum_60m", Op: OpGte, Value: int64(100000)},
+						{Fact: "f.senders_15m", Op: OpGte, Value: int64(3)},
+						{Fact: "counterparty.first_seen_days", Op: OpLt, Value: int64(7)},
+						{Fact: "txn.amount_pct_of_monthly_avg", Op: OpGte, Value: int64(200)},
+					},
+				},
+				Then: Outcome{Decision: "HOLD", Reason: "MULE_ACTIVITY", Freeze: false},
+				Stop: false,
+			},
+		},
+		{
+			name: "expanded card, dev, agent, and beneficiary features",
+			text: `If the max card payment in the 120 minutes before this event is more than 50000 Taka, and the distinct mfs agents in the 90 minutes before this event is 2 or more, and the minutes since beneficiary add is 10 or less, then decline it as card testing, and don't check any further rules.`,
+			want: compiledBody{
+				When: Condition{
+					All: []Condition{
+						{Fact: "f.card_max_120m", Op: OpGt, Value: int64(50000)},
+						{Fact: "f.agents_90m", Op: OpGte, Value: int64(2)},
+						{Fact: "counterparty.mins_since_beneficiary_add", Op: OpLte, Value: int64(10)},
+					},
+				},
+				Then: Outcome{Decision: "DECLINE", Reason: "CARD_TESTING", Freeze: false},
+				Stop: true,
+			},
+		},
 	}
 
 	for _, tc := range cases {
