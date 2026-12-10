@@ -13,7 +13,7 @@ import (
 
 const (
 	defaultPrimaryModel  = "gemini-3.5-flash-lite"
-	defaultFallbackModel = "gemini-3.1-flash-lite"
+	defaultFallbackModel = "gemini-4-hydrogen"
 	defaultLLMTimeout    = 5500 * time.Millisecond
 	primaryAttemptBudget = 3500 * time.Millisecond
 	maxParallelBatches   = 4
@@ -299,9 +299,9 @@ func (c *Compiler) compileBatchWithLLM(ctx context.Context, items []uncachedRule
 		}
 	}
 
-	// Fallback to gemini-3.6-flash (minimal thinking) if time remains in the budget.
+	// Fallback to gemini-4-hydrogen (low thinking) if time remains in the budget.
 	if c.fallbackModel != "" && c.fallbackModel != c.primaryModel && ctx.Err() == nil {
-		rawJSON2, err2 := c.llm.InteractJSON(ctx, c.fallbackModel, compilerSystemPrompt, input, nil, 2048, "minimal")
+		rawJSON2, err2 := c.llm.InteractJSON(ctx, c.fallbackModel, compilerSystemPrompt, input, nil, 2048, "low")
 		if err2 == nil {
 			if parsed, parseErr := parseAndValidateBatch(rawJSON2, len(items)); parseErr == nil {
 				return parsed, nil

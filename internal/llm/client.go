@@ -19,7 +19,7 @@ import (
 const (
 	defaultInteractionsURL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 	defaultModel           = "gemini-3.5-flash-lite"
-	defaultFallbackModel   = "gemini-3.1-flash-lite"
+	defaultFallbackModel   = "gemini-4-hydrogen"
 	apiRevision            = "2026-05-20"
 )
 
@@ -28,12 +28,13 @@ var ErrMissingAPIKey = errors.New("GEMINI_API_KEY is not set")
 
 // Client calls the Gemini Interactions REST API with optional multi-key round-robin and 429/503 failover.
 type Client struct {
-	apiKeys    []string
-	rrCounter  atomic.Uint64
-	model      string
-	models     []string
-	endpoint   string
-	httpClient *http.Client
+	apiKeys        []string
+	rrCounter      atomic.Uint64
+	model          string
+	models         []string
+	explicitModels bool
+	endpoint       string
+	httpClient     *http.Client
 }
 
 // KeyModelCheck reports the health check result for one (API key, model) pair.
@@ -102,14 +103,20 @@ func NewClient(cfg Config) *Client {
 	}
 
 	keys := collectStrings(cfg.APIKeys, cfg.APIKey)
-	models := collectStrings(cfg.Models, model, fallback)
+	var models []string
+	if len(cfg.Models) > 0 {
+		models = collectStrings(cfg.Models)
+	} else {
+		models = collectStrings(nil, model, fallback)
+	}
 
 	return &Client{
-		apiKeys:    keys,
-		model:      model,
-		models:     models,
-		endpoint:   endpoint,
-		httpClient: httpClient,
+		apiKeys:        keys,
+		model:          model,
+		models:         models,
+		explicitModels: len(cfg.Models) > 0,
+		endpoint:       endpoint,
+		httpClient:     httpClient,
 	}
 }
 
@@ -282,7 +289,7 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 					Store: &store,
 					GenerationConfig: &generationConfig{
 						MaxOutputTokens: 16,
-						ThinkingLevel:   "minimal",
+						ThinkingLevel:   thinkingLevelForModel(mdl),
 					},
 				}
 				payload, err := json.Marshal(reqBody)
@@ -332,7 +339,7 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 			if res.Reply == "" && ch.Reply != "" {
 				res.Reply = ch.Reply
 			}
-		} else {
+		} else if c.explicitModels || ch.Model == c.Model() {
 			errs = append(errs, fmt.Sprintf("key[%d](%s)/%s: %s", ch.KeyIndex, ch.KeyHint, ch.Model, ch.Error))
 		}
 	}
@@ -340,6 +347,14 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 		return res, errors.New(strings.Join(errs, "; "))
 	}
 	return res, nil
+}
+
+func thinkingLevelForModel(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if strings.HasPrefix(m, "gemini-4") || strings.HasPrefix(m, "gemini-3.8") {
+		return "low"
+	}
+	return "minimal"
 }
 
 func (c *Client) probeKeyModelWithRetry(ctx context.Context, payload []byte, apiKey string) (interactionResponse, error) {

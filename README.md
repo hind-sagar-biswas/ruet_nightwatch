@@ -35,7 +35,7 @@ This is a single-binary Go HTTP API that handles simulated banking nights under 
 
 - Go `1.26.0` (standard library `net/http`, `encoding/json`, `sync`, `time`, `math/big`, `testing`)
 - `golang.org/x/text` (`v0.45.0`, `unicode/norm` for NFC normalization)
-- Gemini Interactions API (`v1beta/interactions`) using `gemini-3.5-flash-lite` (primary) and `gemini-3.1-flash-lite` (fallback)
+- Gemini Interactions API (`v1beta/interactions`) using `gemini-3.5-flash-lite` (primary) and `gemini-4-hydrogen` (fallback)
 - Docker (`golang:1.26-alpine` multi-stage build onto `alpine:3.21`), deployed on Render
 - `cron-job.org` for external `/health` keepalive pings
 
@@ -49,7 +49,7 @@ Environment variables:
 - `GEMINI_API_KEY`: single Gemini API key (used if `GEMINI_API_KEYS` is not set)
 - `GEMINI_API_KEYS`: comma-separated list of Gemini API keys for round-robin and `429`/`5xx` failover
 - `GEMINI_MODEL`: primary model override (default `gemini-3.5-flash-lite`)
-- `GEMINI_FALLBACK_MODEL`: fallback model override (default `gemini-3.1-flash-lite`)
+- `GEMINI_FALLBACK_MODEL`: fallback model override (default `gemini-4-hydrogen`)
 - `GEMINI_MODELS`: optional comma-separated list of models for `/health/llm`
 - `GEMINI_INTERACTIONS_URL`: optional endpoint override (default `https://generativelanguage.googleapis.com/v1beta/interactions`)
 
@@ -88,6 +88,6 @@ docker run --rm -p 8080:8080 -e GEMINI_API_KEY="your-api-key" nightwatch
 ## AI tools and credits
 
 - **AI coding assistant:** Google Antigravity was used during development for implementation, debugging, code review, and writing tests.
-- **AI models / API:** Google Gemini Interactions API (`gemini-3.5-flash-lite` and `gemini-3.1-flash-lite`).
+- **AI models / API:** Google Gemini Interactions API (`gemini-3.5-flash-lite` and `gemini-4-hydrogen`).
 - **Open-source & infrastructure:** Go standard library, `golang.org/x/text`, Docker, Alpine Linux, GitHub Actions, Render, and `cron-job.org`.
 - **Hackathon problem:** RUET CSE Fest 2K27 Byte City AI Hackathon (Department of CSE, RUET, presented by Pubali Bank PLC).
