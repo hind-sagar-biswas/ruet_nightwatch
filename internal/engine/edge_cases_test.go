@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"ruet_nightwatch/internal/compiler"
@@ -11,11 +12,16 @@ import (
 )
 
 type stubLLM struct {
-	reply string
+	replyBySubstring map[string]string
 }
 
 func (s *stubLLM) InteractJSON(ctx context.Context, modelOverride, systemInstruction, input string, schema any, maxOutputTokens int, thinkingLevel string) (string, error) {
-	return s.reply, nil
+	for substr, resp := range s.replyBySubstring {
+		if strings.Contains(input, substr) {
+			return resp, nil
+		}
+	}
+	return `{"rules":[]}`, nil
 }
 
 func mustJSON(t *testing.T, v any) []byte {
@@ -227,10 +233,10 @@ func TestEdgeCases_UnknownFactsAndUnlistedWindows(t *testing.T) {
 	t.Parallel()
 
 	llmStub := &stubLLM{
-		reply: `{"rules":[
-			{"index":0,"when":{"all":[{"fact":"risk_score","op":"gte","value":80},{"fact":"f.out_count_45m","op":"gte","value":2}]},"then":{"decision":"DECLINE","reason":"MULE_ACTIVITY","freeze":false},"stop":true},
-			{"index":1,"when":{"not":{"fact":"f.failed_logins_15m","op":"lt","value":3}},"then":{"decision":"HOLD","reason":"ACCOUNT_TAKEOVER","freeze":false},"stop":true}
-		]}`,
+		replyBySubstring: map[string]string{
+			"internal risk score": `{"rules":[{"index":0,"when":{"all":[{"fact":"risk_score","op":"gte","value":80},{"fact":"f.out_count_45m","op":"gte","value":2}]},"then":{"decision":"DECLINE","reason":"MULE_ACTIVITY","freeze":false},"stop":true}]}`,
+			"failed logins in the 15 minutes": `{"rules":[{"index":0,"when":{"not":{"fact":"f.failed_logins_15m","op":"lt","value":3}},"then":{"decision":"HOLD","reason":"ACCOUNT_TAKEOVER","freeze":false},"stop":true}]}`,
+		},
 	}
 	comp := compiler.NewCompiler(llmStub)
 	ts := newTestHTTPServer(engine.CompilerAdapter{Compiler: comp})
