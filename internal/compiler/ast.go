@@ -45,7 +45,7 @@ type Outcome struct {
 // CompiledRule is a compiled rule ready for evaluation.
 type CompiledRule struct {
 	ID       string    `json:"id"`
-	Priority int       `json:"priority"`
+	Priority int64     `json:"priority"`
 	Enabled  bool      `json:"enabled"`
 	When     Condition `json:"when"`
 	Then     Outcome   `json:"then"`

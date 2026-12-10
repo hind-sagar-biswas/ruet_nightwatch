@@ -126,7 +126,7 @@ func (c *Compiler) CompileRuleSet(ctx context.Context, raw model.RawRuleSet) (Co
 	for i, r := range raw.Rules {
 		cr := CompiledRule{
 			ID:       r.ID,
-			Priority: int(r.Priority),
+			Priority: r.Priority,
 			Enabled:  r.Enabled,
 			When:     bodies[i].When,
 			Then:     bodies[i].Then,
@@ -147,7 +147,7 @@ func (c *Compiler) compileBatchWithLLM(ctx context.Context, items []uncachedRule
 	}
 	input := "Compile these rules into the exact JSON schema:\n" + string(reqBytes)
 
-	rawJSON, err := c.llm.InteractJSON(ctx, c.primaryModel, compilerSystemPrompt, input, compilerBatchSchema, 4096, "low")
+	rawJSON, err := c.llm.InteractJSON(ctx, c.primaryModel, compilerSystemPrompt, input, compilerBatchSchema, 4096, "minimal")
 	if err == nil {
 		if parsed, parseErr := parseAndValidateBatch(rawJSON, len(items)); parseErr == nil {
 			return parsed, nil
@@ -252,6 +252,68 @@ func normalizeValue(v any) any {
 
 var compilerBatchSchema = map[string]any{
 	"type": "object",
+	"$defs": map[string]any{
+		"Scalar": map[string]any{
+			"anyOf": []any{
+				map[string]any{"type": "integer"},
+				map[string]any{"type": "string"},
+				map[string]any{"type": "boolean"},
+			},
+		},
+		"Condition": map[string]any{
+			"anyOf": []any{
+				map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"fact": map[string]any{"type": "string"},
+						"op": map[string]any{
+							"type": "string",
+							"enum": []string{"eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains_any", "is_missing"},
+						},
+						"value": map[string]any{
+							"anyOf": []any{
+								map[string]any{"type": "integer"},
+								map[string]any{"type": "string"},
+								map[string]any{"type": "boolean"},
+								map[string]any{
+									"type":  "array",
+									"items": map[string]any{"$ref": "#/$defs/Scalar"},
+								},
+							},
+						},
+					},
+					"required": []string{"fact", "op"},
+				},
+				map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"all": map[string]any{
+							"type":  "array",
+							"items": map[string]any{"$ref": "#/$defs/Condition"},
+						},
+					},
+					"required": []string{"all"},
+				},
+				map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"any": map[string]any{
+							"type":  "array",
+							"items": map[string]any{"$ref": "#/$defs/Condition"},
+						},
+					},
+					"required": []string{"any"},
+				},
+				map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"not": map[string]any{"$ref": "#/$defs/Condition"},
+					},
+					"required": []string{"not"},
+				},
+			},
+		},
+	},
 	"properties": map[string]any{
 		"rules": map[string]any{
 			"type": "array",
@@ -259,7 +321,7 @@ var compilerBatchSchema = map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"index": map[string]any{"type": "integer"},
-					"when":  map[string]any{"type": "object"},
+					"when":  map[string]any{"$ref": "#/$defs/Condition"},
 					"then": map[string]any{
 						"type": "object",
 						"properties": map[string]any{

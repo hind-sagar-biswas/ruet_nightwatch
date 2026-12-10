@@ -145,3 +145,31 @@ func TestParseRuleDeterministic_EdgeCases(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRuleDeterministic_AmbiguousMixedCombinators(t *testing.T) {
+	// "it is not the case that A, and B" must NOT silently compile as NOT(A AND B); defer to LLM.
+	ambiguousNot := "If it is not the case that the memo is missing or null, and the amount is 50000 or more, then hold it for the analysts as an account takeover, and keep checking the rest."
+	if got, ok := parseRuleDeterministic(ambiguousNot); ok {
+		t.Fatalf("expected ambiguous not+and to defer to LLM, got %+v", got)
+	}
+
+	// Explicit "either A or B and C" parses cleanly as ALL(ANY(A, B), C).
+	groupedEitherAnd := `If either the rail is "NPSB" or the rail is "RTGS" and the amount is 50000 or more, then decline it as mule activity, and don't check any further rules.`
+	gotEither, ok := parseRuleDeterministic(groupedEitherAnd)
+	if !ok {
+		t.Fatalf("expected grouped either+and to parse deterministically")
+	}
+	if len(gotEither.When.All) != 2 || len(gotEither.When.All[0].Any) != 2 {
+		t.Fatalf("expected ALL(ANY(2), leaf), got %+v", gotEither.When)
+	}
+
+	// Explicit "it is not the case that both A and B" IS unambiguous and parses cleanly.
+	unambiguousNotBoth := "If it is not the case that both the memo is missing or null and the amount is 50000 or more, then approve it with no fraud reason, and keep checking the rest."
+	got, ok := parseRuleDeterministic(unambiguousNotBoth)
+	if !ok {
+		t.Fatalf("expected explicit not+both to parse deterministically")
+	}
+	if got.When.Not == nil || len(got.When.Not.All) != 2 {
+		t.Fatalf("expected NOT(ALL(2)), got %+v", got.When)
+	}
+}

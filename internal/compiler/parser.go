@@ -205,8 +205,14 @@ func parseCondition(raw string) (Condition, bool) {
 	}
 
 	// Negation: "it is not the case that <cond>"
+	// Refuse fast-path if bare top-level "and"/"or" appears inside the remainder without explicit grouping
+	// (e.g., "it is not the case that A, and B" could mean (NOT A) AND B vs NOT(A AND B)).
 	if strings.HasPrefix(lower, "it is not the case that ") {
-		inner, ok := parseCondition(s[len("it is not the case that "):])
+		rest := strings.TrimSpace(s[len("it is not the case that "):])
+		if hasAmbiguousTopLevelConjunction(rest) {
+			return Condition{}, false
+		}
+		inner, ok := parseCondition(rest)
 		if !ok {
 			return Condition{}, false
 		}
@@ -243,20 +249,7 @@ func parseCondition(raw string) (Condition, bool) {
 		return parseChildren(items, true)
 	}
 
-	// "both A and B" / "either A or B" (only if the whole string is a single both/either)
-	if strings.HasPrefix(lower, "both ") {
-		if parts := splitTopLevelConjunction(s[5:], "and"); len(parts) == 2 {
-			return parseChildren(parts, true)
-		}
-	}
-	if strings.HasPrefix(lower, "either ") {
-		if parts := splitTopLevelConjunction(s[7:], "or"); len(parts) == 2 {
-			return parseChildren(parts, false)
-		}
-	}
-
-	// Top-level "and" (including ", and on top of both of those ").
-	// Only split if there is no bare top-level "or" outside "either ... or ...".
+	// Top-level "and" / "or" FIRST so outer connectors around "both ..." / "either ..." are split properly.
 	andParts := splitTopLevelAndWithOnTop(s)
 	if len(andParts) > 1 {
 		return parseChildren(andParts, true)
@@ -265,6 +258,22 @@ func parseCondition(raw string) (Condition, bool) {
 	orParts := splitTopLevelConjunction(s, "or")
 	if len(orParts) > 1 {
 		return parseChildren(orParts, false)
+	}
+
+	// "both A and B" / "either A or B" (only when the entire expression is a single group with no stray outer conjunction)
+	if strings.HasPrefix(lower, "both ") {
+		rest := s[5:]
+		if parts := splitTopLevelConjunction(rest, "and"); len(parts) >= 2 && !hasTopLevelWordOutsidePairs(rest, "or") {
+			return parseChildren(parts, true)
+		}
+		return Condition{}, false
+	}
+	if strings.HasPrefix(lower, "either ") {
+		rest := s[7:]
+		if parts := splitTopLevelConjunction(rest, "or"); len(parts) >= 2 && !hasTopLevelWordOutsidePairs(rest, "and") {
+			return parseChildren(parts, false)
+		}
+		return Condition{}, false
 	}
 
 	return parseLeaf(s)
@@ -360,11 +369,11 @@ func splitTopLevelConjunction(s string, conj string) []string {
 			}
 		}
 
-		if conj == "and" && bothDepth > 0 && isWordAt(lower, i, "and") {
+		if bothDepth > 0 && isWordAt(lower, i, "and") {
 			bothDepth--
 			continue
 		}
-		if conj == "or" && eitherDepth > 0 && isWordAt(lower, i, "or") {
+		if eitherDepth > 0 && isWordAt(lower, i, "or") && !isOperatorOr(" "+lower[i:]) {
 			eitherDepth--
 			continue
 		}
@@ -421,6 +430,74 @@ func isOperatorOr(restLower string) bool {
 		strings.HasPrefix(restLower, " or less") ||
 		strings.HasPrefix(restLower, " or null") ||
 		strings.HasPrefix(restLower, " or fewer")
+}
+
+func hasAmbiguousTopLevelConjunction(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if strings.HasPrefix(lower, "both ") ||
+		strings.HasPrefix(lower, "either ") ||
+		strings.HasPrefix(lower, "all of these:") ||
+		strings.HasPrefix(lower, "any one of these:") ||
+		strings.HasPrefix(lower, "any of these:") {
+		return false
+	}
+	return hasTopLevelWordOutsidePairs(s, "and") || hasTopLevelWordOutsidePairs(s, "or")
+}
+
+func hasTopLevelWordOutsidePairs(s, target string) bool {
+	lower := strings.ToLower(s)
+	inQuote := false
+	parenDepth := 0
+	eitherDepth := 0
+	bothDepth := 0
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '\\' && inQuote {
+			i++
+			continue
+		}
+		if ch == '"' {
+			inQuote = !inQuote
+			continue
+		}
+		if inQuote {
+			continue
+		}
+		if ch == '(' {
+			parenDepth++
+			continue
+		}
+		if ch == ')' && parenDepth > 0 {
+			parenDepth--
+			continue
+		}
+		if parenDepth > 0 {
+			continue
+		}
+		if isWordAt(lower, i, "either") {
+			eitherDepth++
+			continue
+		}
+		if isWordAt(lower, i, "both") && (i == 0 || !strings.HasSuffix(lower[:i], "of ")) {
+			bothDepth++
+			continue
+		}
+		if bothDepth > 0 && isWordAt(lower, i, "and") {
+			bothDepth--
+			continue
+		}
+		if eitherDepth > 0 && isWordAt(lower, i, "or") && !isOperatorOr(" "+lower[i:]) {
+			eitherDepth--
+			continue
+		}
+		if eitherDepth == 0 && bothDepth == 0 && isWordAt(lower, i, target) {
+			if target == "or" && isOperatorOr(" "+lower[i:]) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func isWordAt(lower string, i int, word string) bool {
