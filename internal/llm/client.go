@@ -239,17 +239,29 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 	total := len(c.apiKeys) * len(models)
 	checks := make([]KeyModelCheck, total)
 
+	// Run each key concurrently, probing its models sequentially so no single key
+	// receives simultaneous back-to-back requests at the exact same millisecond.
 	var wg sync.WaitGroup
 	for ki, key := range c.apiKeys {
-		for mi, mdl := range models {
-			idx := ki*len(models) + mi
-			wg.Add(1)
-			go func(slot, keyIdx int, apiKey, modelName string) {
-				defer wg.Done()
+		wg.Add(1)
+		go func(keyIdx int, apiKey string) {
+			defer wg.Done()
+			for mi, mdl := range models {
+				slot := keyIdx*len(models) + mi
+				if ctx.Err() != nil {
+					checks[slot] = KeyModelCheck{
+						KeyIndex: keyIdx,
+						KeyHint:  maskKey(apiKey),
+						Model:    mdl,
+						Status:   "error",
+						Error:    ctx.Err().Error(),
+					}
+					continue
+				}
 				cStart := time.Now()
 				store := false
 				reqBody := interactionRequest{
-					Model: modelName,
+					Model: mdl,
 					Input: "Reply with OK.",
 					Store: &store,
 					GenerationConfig: &generationConfig{
@@ -262,12 +274,12 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 					checks[slot] = KeyModelCheck{
 						KeyIndex:  keyIdx,
 						KeyHint:   maskKey(apiKey),
-						Model:     modelName,
+						Model:     mdl,
 						Status:    "error",
 						LatencyMS: time.Since(cStart).Milliseconds(),
 						Error:     err.Error(),
 					}
-					return
+					continue
 				}
 				parsed, _, err := c.doSingleInteraction(ctx, payload, apiKey, 1<<20)
 				lat := time.Since(cStart).Milliseconds()
@@ -275,23 +287,23 @@ func (c *Client) CheckHealth(ctx context.Context) (HealthResult, error) {
 					checks[slot] = KeyModelCheck{
 						KeyIndex:  keyIdx,
 						KeyHint:   maskKey(apiKey),
-						Model:     modelName,
+						Model:     mdl,
 						Status:    "error",
 						LatencyMS: lat,
 						Error:     err.Error(),
 					}
-					return
+					continue
 				}
 				checks[slot] = KeyModelCheck{
 					KeyIndex:  keyIdx,
 					KeyHint:   maskKey(apiKey),
-					Model:     modelName,
+					Model:     mdl,
 					Status:    "ok",
 					LatencyMS: lat,
 					Reply:     extractReplyText(parsed.Steps),
 				}
-			}(idx, ki, key, mdl)
-		}
+			}
+		}(ki, key)
 	}
 	wg.Wait()
 
@@ -415,7 +427,7 @@ func (c *Client) doSingleInteraction(ctx context.Context, payload []byte, apiKey
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return interactionResponse{}, false, fmt.Errorf("gemini request failed: %w", err)
+		return interactionResponse{}, ctx.Err() == nil, fmt.Errorf("gemini request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
