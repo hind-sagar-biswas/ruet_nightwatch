@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -12,6 +13,11 @@ import (
 // LLMHealthChecker verifies live connectivity to the Gemini API.
 type LLMHealthChecker interface {
 	CheckHealth(ctx context.Context) (llm.HealthResult, error)
+}
+
+// DecideHandler handles a raw JSON POST /decide payload and returns HTTP status and JSON body.
+type DecideHandler interface {
+	HandleRequest(ctx context.Context, rawBody []byte) (int, []byte)
 }
 
 type healthResponse struct {
@@ -32,11 +38,11 @@ type errorResponse struct {
 }
 
 // NewHandler constructs the HTTP router for the Night Watch service.
-func NewHandler(llmChecker LLMHealthChecker) http.Handler {
+func NewHandler(llmChecker LLMHealthChecker, decideHandler DecideHandler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleHealth)
 	mux.HandleFunc("GET /health/llm", makeLLMHealthHandler(llmChecker))
-	mux.HandleFunc("POST /decide", handleDecideStub)
+	mux.HandleFunc("POST /decide", makeDecideHandler(decideHandler))
 	return mux
 }
 
@@ -92,8 +98,28 @@ func makeLLMHealthHandler(checker LLMHealthChecker) http.HandlerFunc {
 	}
 }
 
-func handleDecideStub(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, errorResponse{Error: "NOT_IMPLEMENTED"})
+func makeDecideHandler(h DecideHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h == nil {
+			writeJSON(w, http.StatusNotImplemented, errorResponse{Error: "NOT_IMPLEMENTED"})
+			return
+		}
+
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "MALFORMED_JSON"})
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 7800*time.Millisecond)
+		defer cancel()
+
+		status, respBody := h.HandleRequest(ctx, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(respBody)
+		_, _ = w.Write([]byte("\n"))
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

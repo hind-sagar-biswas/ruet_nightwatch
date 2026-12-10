@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"ruet_nightwatch/internal/llm"
+	"ruet_nightwatch/internal/session"
 )
 
 type stubLLMChecker struct {
@@ -24,7 +25,7 @@ func (s stubLLMChecker) CheckHealth(ctx context.Context) (llm.HealthResult, erro
 func TestHealthEndpoint(t *testing.T) {
 	t.Parallel()
 
-	handler := NewHandler(stubLLMChecker{err: errors.New("llm down")})
+	handler := NewHandler(stubLLMChecker{err: errors.New("llm down")}, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
@@ -49,7 +50,7 @@ func TestHealthEndpoint(t *testing.T) {
 func TestHealthMethodNotAllowed(t *testing.T) {
 	t.Parallel()
 
-	handler := NewHandler(nil)
+	handler := NewHandler(nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/health", nil)
 	rec := httptest.NewRecorder()
@@ -69,7 +70,7 @@ func TestLLMHealthEndpointSuccess(t *testing.T) {
 			LatencyMS: 120,
 			Reply:     "OK",
 		},
-	})
+	}, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/health/llm", nil)
 	rec := httptest.NewRecorder()
@@ -94,7 +95,7 @@ func TestLLMHealthEndpointFailure(t *testing.T) {
 	handler := NewHandler(stubLLMChecker{
 		res: llm.HealthResult{Model: "gemini-3.5-flash-lite", LatencyMS: 45},
 		err: errors.New("API key not valid"),
-	})
+	}, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/health/llm", nil)
 	rec := httptest.NewRecorder()
@@ -116,7 +117,7 @@ func TestLLMHealthEndpointFailure(t *testing.T) {
 func TestLLMHealthMethodNotAllowed(t *testing.T) {
 	t.Parallel()
 
-	handler := NewHandler(nil)
+	handler := NewHandler(nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/health/llm", nil)
 	rec := httptest.NewRecorder()
@@ -127,19 +128,43 @@ func TestLLMHealthMethodNotAllowed(t *testing.T) {
 	}
 }
 
-func TestDecideStubReturnsJSON(t *testing.T) {
+func TestDecideWithSessionManager(t *testing.T) {
 	t.Parallel()
 
-	handler := NewHandler(nil)
+	mgr := session.NewManager(nil)
+	handler := NewHandler(nil, mgr)
 
-	req := httptest.NewRequest(http.MethodPost, "/decide", strings.NewReader(`{}`))
+	// Invalid JSON -> 400 MALFORMED_JSON.
+	req := httptest.NewRequest(http.MethodPost, "/decide", strings.NewReader(`{`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("POST /decide stub status = %d, want %d", rec.Code, http.StatusNotImplemented)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /decide malformed status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Fatalf("POST /decide Content-Type = %q, want application/json", ct)
+	if !strings.Contains(rec.Body.String(), `"MALFORMED_JSON"`) {
+		t.Fatalf("expected MALFORMED_JSON, got %s", rec.Body.String())
+	}
+
+	// Valid SESSION_START -> 200 ACK.
+	startPayload := `{
+		"session_id":"S-1","seq":1,"type":"SESSION_START",
+		"ts":"2026-12-10T22:00:00+06:00","received_at":"2026-12-10T22:00:00+06:00",
+		"config":{
+			"night_start":"2026-12-10T22:00:00+06:00","night_end":"2026-12-11T04:00:00+06:00",
+			"hold_capacity_per_hour":5,"gap_timeout_ms":1500,
+			"accounts":[{"account_id":"A-1","customer_id":"C-1","balance":1000}],
+			"rules":{"version":"R-1","default":{"decision":"APPROVE","reason":"NONE"},"rules":[]}
+		}
+	}`
+	req2 := httptest.NewRequest(http.MethodPost, "/decide", strings.NewReader(startPayload))
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, req2)
+
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST /decide SESSION_START status = %d, want %d (%s)", rec2.Code, http.StatusOK, rec2.Body.String())
+	}
+	if !strings.Contains(rec2.Body.String(), `"decision":"ACK"`) {
+		t.Fatalf("expected ACK body, got %s", rec2.Body.String())
 	}
 }

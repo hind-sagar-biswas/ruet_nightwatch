@@ -12,6 +12,7 @@ import (
 
 	"ruet_nightwatch/internal/llm"
 	"ruet_nightwatch/internal/server"
+	"ruet_nightwatch/internal/session"
 )
 
 func main() {
@@ -21,7 +22,8 @@ func main() {
 	}
 
 	llmClient := llm.NewClientFromEnv()
-	srv := server.NewHTTPServer(":"+port, server.NewHandler(llmClient))
+	mgr := session.NewManager(nil)
+	srv := server.NewHTTPServer(":"+port, server.NewHandler(llmClient, mgr))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
